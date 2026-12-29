@@ -271,6 +271,7 @@
       });
     }).catch(function () { drawSrc(prods.length ? 'Sem conexão com a calculadora. Mostrando a última lista salva (' + prods.length + ' produtos).' : 'Não consegui carregar a lista de produtos da calculadora.'); });
   }
+  function lbl(p) { return [p.sku, p.produto, p.cod].filter(Boolean).join(' — '); }
   function codOf(sku) { var f = prods.filter(function (p) { return p.sku === sku && p.cod; }); return f.map(function (p) { return p.cod; }).join(' / '); }
   function openMenu() {
     var q = nrm($('#q').value), toks = q.split(/\s+/).filter(Boolean), menu = $('#menu');
@@ -291,7 +292,7 @@
   function pick(i) {
     var p = mList[i]; if (!p) return;
     closeMenu();
-    $('#q').value = p.sku || p.produto;
+    $('#q').value = lbl(p);
     search(p.sku || p.produto);
   }
   try { state.metric = localStorage.getItem('plump-estoque-metric') === 'atual' ? 'atual' : 'disp'; } catch (e) {}
@@ -342,7 +343,7 @@
   function search(q) {
     q = q.trim();
     if (!q) return;
-    var byCod = prods.filter(function (p) { return p.cod && p.sku && nrm(p.cod) === nrm(q); })[0];
+    var byCod = prods.filter(function (p) { return p.sku && ((p.cod && nrm(p.cod) === nrm(q)) || nrm(lbl(p)) === nrm(q)); })[0];
     if (byCod) q = byCod.sku;
     state.q = q; state.open = {};
     $('#bd').innerHTML = '<div class="msg">Buscando no UpSeller…</div>';
@@ -367,7 +368,7 @@
   $('#arw').addEventListener('click', function () { if ($('#menu').hidden) { $('#q').value = ''; openMenu(); $('#q').focus(); } else closeMenu(); });
   $('#q').addEventListener('input', function () { if (prods.length) openMenu(); });
   $('#q').addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) { if (state.recs && $('#q').value === state.q) $('#q').value = ''; openMenu(); } hl(mIdx + 1); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) { if (state.recs && prods.some(function (p) { return lbl(p) === $('#q').value; })) $('#q').value = ''; openMenu(); } hl(mIdx + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!$('#menu').hidden) hl(mIdx - 1); }
     else if (e.key === 'Escape' && !$('#menu').hidden) { e.stopPropagation(); closeMenu(); }
   });
