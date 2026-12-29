@@ -364,10 +364,10 @@
     if (!$('#menu').hidden && mIdx >= 0) { pick(mIdx); return; }
     closeMenu(); search($('#q').value);
   });
-  $('#arw').addEventListener('click', function () { if ($('#menu').hidden) { openMenu(); $('#q').focus(); } else closeMenu(); });
+  $('#arw').addEventListener('click', function () { if ($('#menu').hidden) { $('#q').value = ''; openMenu(); $('#q').focus(); } else closeMenu(); });
   $('#q').addEventListener('input', function () { if (prods.length) openMenu(); });
   $('#q').addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) openMenu(); hl(mIdx + 1); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) { if (state.recs && $('#q').value === state.q) $('#q').value = ''; openMenu(); } hl(mIdx + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!$('#menu').hidden) hl(mIdx - 1); }
     else if (e.key === 'Escape' && !$('#menu').hidden) { e.stopPropagation(); closeMenu(); }
   });
