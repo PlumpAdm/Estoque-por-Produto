@@ -165,6 +165,7 @@
     '.pw{font:inherit;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid var(--ln);background:var(--sf);color:var(--ink);width:150px;flex:none}' +
     '.ok{font:inherit;font-size:12px;font-weight:600;border:0;border-radius:6px;padding:5px 10px;background:var(--pl);color:var(--onp);cursor:pointer}' +
     '.cf{font:12px ui-monospace,Consolas,monospace;color:var(--pl)}' +
+    '.sel{margin:8px 18px 0;padding:7px 12px;border-radius:8px;background:var(--pls);color:var(--ink);font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     'input{flex:1;min-width:0;font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--ink)}' +
     'input:focus{outline:2px solid var(--pl);outline-offset:1px}' +
     '.go{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 16px;background:var(--pl);color:var(--onp);cursor:pointer}' +
@@ -201,6 +202,7 @@
     '<div class="hd"><h2>Estoque por Produto</h2><button class="x" title="Fechar (Esc)" aria-label="Fechar">×</button></div>' +
     '<form class="fm"><div class="cb"><input id="q" placeholder="SKU, nome ou cód. fábrica, ou clique na seta" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="menu"><button type="button" class="arw" id="arw" aria-label="Mostrar lista de produtos" title="Lista de produtos">▼</button><div class="menu" id="menu" role="listbox" hidden></div></div><button class="go" type="submit">Buscar</button></form>' +
     '<div class="tip">Ex.: 03272 · vera modinha · MV02. Os números vêm direto da Lista de Estoque do UpSeller.</div>' +
+    '<div class="sel" id="sel" hidden></div>' +
     '<div class="src2" id="src2">Carregando lista de produtos…</div>' +
     '<div class="bar"><div class="seg"><button type="button" data-m="disp" aria-pressed="true">Disponível</button><button type="button" data-m="atual" aria-pressed="false">Estoque atual</button></div><div class="st" id="st"></div></div>' +
     '<div class="bd" id="bd"><div class="msg">Digite um SKU, o código do produto ou parte do nome e aperte Enter.</div></div>' +
@@ -217,7 +219,8 @@
   var lsS = function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
   var nrm = function (s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); };
   var prods = [], prodSrc = '', planUrl = '', mIdx = -1, mList = [];
-  try { var cp = JSON.parse(lsG(LS_P) || 'null'); if (cp && cp.list) { prods = cp.list; prodSrc = cp.src || ''; } } catch (e) {}
+  var prodsList = prods;
+  try { var cp = JSON.parse(lsG(LS_P) || 'null'); if (cp && cp.list) { prods = cp.list; prodsList = cp.list; prodSrc = cp.src || ''; } } catch (e) {}
   function normRows(rows) {
     return (rows || []).map(function (r) {
       var o = { sku: '', cod: '', produto: '' };
@@ -232,7 +235,7 @@
     }).filter(function (o) { return o.sku || o.cod || o.produto; })
       .sort(function (a, b) { return a.produto.localeCompare(b.produto, 'pt-BR') || a.sku.localeCompare(b.sku); });
   }
-  function setProds(list, src) { prods = list; prodSrc = src; lsS(LS_P, JSON.stringify({ list: list, src: src })); drawSrc(); if (!$('#menu').hidden) openMenu(); if (state.recs) render(); }
+  function setProds(list, src) { prods = list; prodsList = list; prodSrc = src; lsS(LS_P, JSON.stringify({ list: list, src: src })); drawSrc(); if (!$('#menu').hidden) openMenu(); if (state.recs) render(); }
   function drawSrc(msg) {
     var el = $('#src2'), k = lsG(LS_K);
     var base = prods.length ? 'Lista: ' + prods.length + ' produtos ' + (prodSrc === 'planilha' ? 'da planilha da calculadora' : 'do cadastro padrão da calculadora') + '.' : 'Lista de produtos indisponível.';
@@ -271,6 +274,14 @@
       });
     }).catch(function () { drawSrc(prods.length ? 'Sem conexão com a calculadora. Mostrando a última lista salva (' + prods.length + ' produtos).' : 'Não consegui carregar a lista de produtos da calculadora.'); });
   }
+  function showSel(groups) {
+    var el = $('#sel');
+    if (!groups || groups.length !== 1) { el.hidden = true; return; }
+    var g = groups[0], cp = calcList().filter(function (p) { return p.sku === g.code; })[0];
+    el.textContent = cp ? lbl(cp) : g.code + ' — ' + g.name;
+    el.title = el.textContent; el.hidden = false;
+  }
+  function calcList() { return prodsList; }
   function lbl(p) { return [p.sku, p.produto, p.cod].filter(Boolean).join(' — '); }
   function codOf(sku) { var f = prods.filter(function (p) { return p.sku === sku && p.cod; }); return f.map(function (p) { return p.cod; }).join(' / '); }
   function openMenu() {
@@ -292,7 +303,7 @@
   function pick(i) {
     var p = mList[i]; if (!p) return;
     closeMenu();
-    $('#q').value = lbl(p);
+    $('#q').value = p.sku || p.produto;
     search(p.sku || p.produto);
   }
   try { state.metric = localStorage.getItem('plump-estoque-metric') === 'atual' ? 'atual' : 'disp'; } catch (e) {}
@@ -324,6 +335,7 @@
     root.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.m === state.metric)); });
     if (!state.recs) return;
     var prods = group(state.recs, state.metric), bd = $('#bd');
+    showSel(prods);
     var total = prods.reduce(function (a, p) { return a + p.qty; }, 0);
     $('#st').textContent = prods.length + (prods.length === 1 ? ' produto' : ' produtos') + ' · ' + fmtInt(total) + ' peças · ' + state.when;
     if (!prods.length) { bd.innerHTML = '<div class="msg">Nada encontrado para "' + esc(state.q) + '". Confira o SKU ou tente parte do nome.</div>'; return; }
@@ -345,7 +357,7 @@
     if (!q) return;
     var byCod = prods.filter(function (p) { return p.sku && ((p.cod && nrm(p.cod) === nrm(q)) || nrm(lbl(p)) === nrm(q)); })[0];
     if (byCod) q = byCod.sku;
-    state.q = q; state.open = {};
+    state.q = q; state.open = {}; $('#sel').hidden = true;
     $('#bd').innerHTML = '<div class="msg">Buscando no UpSeller…</div>';
     $('#st').textContent = '';
     fetchAll(q).then(function (res) {
@@ -368,7 +380,7 @@
   $('#arw').addEventListener('click', function () { if ($('#menu').hidden) { $('#q').value = ''; openMenu(); $('#q').focus(); } else closeMenu(); });
   $('#q').addEventListener('input', function () { if (prods.length) openMenu(); });
   $('#q').addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) { if (state.recs && prods.some(function (p) { return lbl(p) === $('#q').value; })) $('#q').value = ''; openMenu(); } hl(mIdx + 1); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) { if (state.recs && prods.some(function (p) { return p.sku === $('#q').value || lbl(p) === $('#q').value; })) $('#q').value = ''; openMenu(); } hl(mIdx + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!$('#menu').hidden) hl(mIdx - 1); }
     else if (e.key === 'Escape' && !$('#menu').hidden) { e.stopPropagation(); closeMenu(); }
   });
