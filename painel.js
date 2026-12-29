@@ -150,6 +150,21 @@
     'h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em}' +
     '.x{all:unset;cursor:pointer;color:var(--mu);font-size:22px;line-height:1;padding:4px 8px;border-radius:6px}.x:hover{background:var(--sf);color:var(--ink)}' +
     '.fm{display:flex;gap:8px;padding:0 18px}' +
+    '[hidden]{display:none!important}' +
+    '.cb{position:relative;flex:1;min-width:0;display:flex}' +
+    '.cb input{padding-right:40px}' +
+    '.arw{position:absolute;right:4px;top:50%;transform:translateY(-50%);font:inherit;font-size:13px;border:0;border-radius:6px;padding:6px 9px;background:transparent;color:var(--mu);cursor:pointer}.arw:hover{background:var(--pls);color:var(--ink)}' +
+    '.menu{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:340px;overflow:auto;background:var(--sf);border:1px solid var(--ln);border-radius:8px;z-index:5;box-shadow:0 10px 24px rgba(0,0,0,.45)}' +
+    '.mi{display:grid;grid-template-columns:52px 1fr auto;gap:10px;align-items:baseline;padding:8px 12px;cursor:pointer;font-size:13px}' +
+    '.mi:hover,.mi.on{background:var(--pls)}' +
+    '.mi .s{font:12px ui-monospace,Consolas,monospace;color:var(--mu)}' +
+    '.mi .c{font-size:12px;color:var(--pl);font-weight:600}' +
+    '.me{padding:10px 12px;color:var(--mu);font-size:13px}' +
+    '.src2{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 18px 0;font-size:12px;color:var(--mu)}' +
+    '.lk{all:unset;cursor:pointer;color:var(--pl);text-decoration:underline}' +
+    '.pw{font:inherit;font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid var(--ln);background:var(--sf);color:var(--ink);width:150px;flex:none}' +
+    '.ok{font:inherit;font-size:12px;font-weight:600;border:0;border-radius:6px;padding:5px 10px;background:var(--pl);color:var(--onp);cursor:pointer}' +
+    '.cf{font:12px ui-monospace,Consolas,monospace;color:var(--pl)}' +
     'input{flex:1;min-width:0;font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--ln);background:var(--sf);color:var(--ink)}' +
     'input:focus{outline:2px solid var(--pl);outline-offset:1px}' +
     '.go{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 16px;background:var(--pl);color:var(--onp);cursor:pointer}' +
@@ -184,8 +199,9 @@
     '</style>' +
     '<div class="p" role="dialog" aria-label="Estoque por Produto">' +
     '<div class="hd"><h2>Estoque por Produto</h2><button class="x" title="Fechar (Esc)" aria-label="Fechar">×</button></div>' +
-    '<form class="fm"><input id="q" placeholder="SKU, código ou nome do produto" autocomplete="off"><button class="go" type="submit">Buscar</button></form>' +
-    '<div class="tip">Ex.: 0327202964 · 03272 · vera modinha. Os números vêm direto da Lista de Estoque do UpSeller.</div>' +
+    '<form class="fm"><div class="cb"><input id="q" placeholder="SKU, nome ou cód. fábrica, ou clique na seta" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="menu"><button type="button" class="arw" id="arw" aria-label="Mostrar lista de produtos" title="Lista de produtos">▼</button><div class="menu" id="menu" role="listbox" hidden></div></div><button class="go" type="submit">Buscar</button></form>' +
+    '<div class="tip">Ex.: 03272 · vera modinha · MV02. Os números vêm direto da Lista de Estoque do UpSeller.</div>' +
+    '<div class="src2" id="src2">Carregando lista de produtos…</div>' +
     '<div class="bar"><div class="seg"><button type="button" data-m="disp" aria-pressed="true">Disponível</button><button type="button" data-m="atual" aria-pressed="false">Estoque atual</button></div><div class="st" id="st"></div></div>' +
     '<div class="bd" id="bd"><div class="msg">Digite um SKU, o código do produto ou parte do nome e aperte Enter.</div></div>' +
     '</div>';
@@ -193,6 +209,91 @@
 
   var $ = function (s) { return root.querySelector(s); };
   var state = { metric: 'disp', recs: null, q: '', open: {}, kits: 0, when: null };
+
+  // ---------- lista de produtos (calculadora de precificação) ----------
+  var CALC_RAW = 'https://raw.githubusercontent.com/PlumpAdm/PRECIFICA-O-SHOPEE/main/index.html';
+  var LS_P = 'plump-estoque-prods', LS_K = 'plump-estoque-k';
+  var lsG = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var lsS = function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+  var nrm = function (s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); };
+  var prods = [], prodSrc = '', planUrl = '', mIdx = -1, mList = [];
+  try { var cp = JSON.parse(lsG(LS_P) || 'null'); if (cp && cp.list) { prods = cp.list; prodSrc = cp.src || ''; } } catch (e) {}
+  function normRows(rows) {
+    return (rows || []).map(function (r) {
+      var o = { sku: '', cod: '', produto: '' };
+      Object.keys(r || {}).forEach(function (k) {
+        var nk = nrm(k), v = String(r[k] == null ? '' : r[k]).trim();
+        if (!o.sku && /sku/.test(nk)) o.sku = v;
+        else if (!o.cod && /cod|fabr/.test(nk)) o.cod = v;
+        else if (!o.produto && /produto|nome|desc/.test(nk)) o.produto = v;
+      });
+      o.sku = o.sku.replace(/\D/g, '').slice(0, 5);
+      return o;
+    }).filter(function (o) { return o.sku || o.cod || o.produto; })
+      .sort(function (a, b) { return a.produto.localeCompare(b.produto, 'pt-BR') || a.sku.localeCompare(b.sku); });
+  }
+  function setProds(list, src) { prods = list; prodSrc = src; lsS(LS_P, JSON.stringify({ list: list, src: src })); drawSrc(); if (!$('#menu').hidden) openMenu(); if (state.recs) render(); }
+  function drawSrc(msg) {
+    var el = $('#src2'), k = lsG(LS_K);
+    var base = prods.length ? 'Lista: ' + prods.length + ' produtos ' + (prodSrc === 'planilha' ? 'da planilha da calculadora' : 'do cadastro padrão da calculadora') + '.' : 'Lista de produtos indisponível.';
+    el.innerHTML = '<span>' + esc(msg || base) + '</span>' + (k ? '<button type="button" class="lk" data-a="sair">Trocar senha</button>' : '<button type="button" class="lk" data-a="pw">Usar a lista completa da planilha</button>');
+  }
+  function askPw(err) {
+    $('#src2').innerHTML = (err ? '<span class="err">' + esc(err) + '</span>' : '<span>Senha da calculadora de precificação:</span>') +
+      '<input type="password" class="pw" id="pw" autocomplete="off"><button type="button" class="ok" data-a="ok">Entrar</button><button type="button" class="lk" data-a="cancel">Cancelar</button>';
+    setTimeout(function () { var p = $('#pw'); if (p) p.focus(); }, 30);
+  }
+  function fromSheet(k) {
+    if (!planUrl) return Promise.reject(new Error('Endereço da planilha não encontrado na calculadora.'));
+    return fetch(planUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'produtos', k: k }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) { var e = new Error((j && j.erro) || 'Senha incorreta.'); e.pw = true; throw e; }
+        var list = normRows(j.rows);
+        if (!list.length) throw new Error('A aba Produtos da planilha está vazia.');
+        return list;
+      });
+  }
+  function loadProds() {
+    fetch(CALC_RAW + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('calc ' + r.status);
+      return r.text();
+    }).then(function (t) {
+      var mu = t.match(/PLANILHA_URL\s*=\s*["']([^"']*)["']/); planUrl = mu && mu[1].indexOf('{{') < 0 ? mu[1] : '';
+      var mp = t.match(/PRODUTOS_PADRAO\s*=\s*(\[[\s\S]*?\]);/), padrao = [];
+      try { padrao = mp ? normRows(JSON.parse(mp[1])) : []; } catch (e) {}
+      var k = lsG(LS_K);
+      if (!k) { if (padrao.length) setProds(padrao, 'padrao'); else drawSrc(); return; }
+      return fromSheet(k).then(function (list) { setProds(list, 'planilha'); }).catch(function (e) {
+        if (e.pw) lsS(LS_K, null);
+        if (prodSrc !== 'planilha' && padrao.length) setProds(padrao, 'padrao');
+        drawSrc((e.pw ? 'Senha da planilha recusada: ' : 'Não carreguei a planilha (') + e.message + (e.pw ? '' : '). Mostrando a última lista salva.'));
+      });
+    }).catch(function () { drawSrc(prods.length ? 'Sem conexão com a calculadora. Mostrando a última lista salva (' + prods.length + ' produtos).' : 'Não consegui carregar a lista de produtos da calculadora.'); });
+  }
+  function codOf(sku) { var f = prods.filter(function (p) { return p.sku === sku && p.cod; }); return f.map(function (p) { return p.cod; }).join(' / '); }
+  function openMenu() {
+    var q = nrm($('#q').value), toks = q.split(/\s+/).filter(Boolean), menu = $('#menu');
+    mList = prods.filter(function (p) { var h = nrm(p.sku + ' ' + p.produto + ' ' + p.cod); return toks.every(function (t) { return h.indexOf(t) >= 0; }); });
+    mIdx = -1;
+    menu.innerHTML = mList.length ? mList.slice(0, 300).map(function (p, i) {
+      return '<div class="mi" role="option" data-i="' + i + '"><span class="s">' + esc(p.sku || '—') + '</span><span>' + esc(p.produto || '—') + '</span><span class="c">' + esc(p.cod) + '</span></div>';
+    }).join('') : '<div class="me">' + (prods.length ? 'Nenhum produto da lista combina. Aperte Enter para buscar direto no UpSeller.' : 'Lista de produtos ainda não carregou.') + '</div>';
+    menu.hidden = false; $('#q').setAttribute('aria-expanded', 'true');
+  }
+  function closeMenu() { $('#menu').hidden = true; $('#q').setAttribute('aria-expanded', 'false'); mIdx = -1; }
+  function hl(i) {
+    var items = root.querySelectorAll('.mi'); if (!items.length) return;
+    mIdx = (i + items.length) % items.length;
+    items.forEach(function (el, j) { el.classList.toggle('on', j === mIdx); });
+    items[mIdx].scrollIntoView({ block: 'nearest' });
+  }
+  function pick(i) {
+    var p = mList[i]; if (!p) return;
+    closeMenu();
+    $('#q').value = p.sku || p.produto;
+    search(p.sku || p.produto);
+  }
   try { state.metric = localStorage.getItem('plump-estoque-metric') === 'atual' ? 'atual' : 'disp'; } catch (e) {}
 
   function grid(p) {
@@ -229,7 +330,7 @@
     bd.innerHTML = prods.slice(0, 60).map(function (p) {
       var open = state.open[p.code] !== undefined ? state.open[p.code] : autoOpen;
       return '<div class="card"><div class="top" data-code="' + esc(p.code) + '" title="Mostrar ou esconder a grade">' +
-        '<div><span class="code">' + esc(p.code) + '</span> <span class="nm">' + esc(p.name) + '</span></div>' +
+        '<div><span class="code">' + esc(p.code) + '</span> <span class="nm">' + esc(p.name) + '</span>' + (codOf(p.code) ? ' <span class="cf">' + esc(codOf(p.code)) + '</span>' : '') + '</div>' +
         '<div class="tot">' + fmtInt(p.qty) + '<small>' + (state.metric === 'disp' ? 'disponível' : 'estoque atual') + '</small></div>' +
         '<div class="meta"><span>' + p.vars + ' variações</span>' + (p.zeros ? '<span class="pill">' + p.zeros + ' zerada' + (p.zeros > 1 ? 's' : '') + '</span>' : '') +
         '<span>' + fmtBRL(p.value) + (p.noCost.length ? ' <span class="wm" title="Variação com estoque sem custo médio">*</span>' : '') + '</span></div></div>' +
@@ -241,6 +342,8 @@
   function search(q) {
     q = q.trim();
     if (!q) return;
+    var byCod = prods.filter(function (p) { return p.cod && p.sku && nrm(p.cod) === nrm(q); })[0];
+    if (byCod) q = byCod.sku;
     state.q = q; state.open = {};
     $('#bd').innerHTML = '<div class="msg">Buscando no UpSeller…</div>';
     $('#st').textContent = '';
@@ -256,7 +359,36 @@
     });
   }
 
-  $('.fm').addEventListener('submit', function (e) { e.preventDefault(); search($('#q').value); });
+  $('.fm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!$('#menu').hidden && mIdx >= 0) { pick(mIdx); return; }
+    closeMenu(); search($('#q').value);
+  });
+  $('#arw').addEventListener('click', function () { if ($('#menu').hidden) { openMenu(); $('#q').focus(); } else closeMenu(); });
+  $('#q').addEventListener('input', function () { if (prods.length) openMenu(); });
+  $('#q').addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if ($('#menu').hidden) openMenu(); hl(mIdx + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (!$('#menu').hidden) hl(mIdx - 1); }
+    else if (e.key === 'Escape' && !$('#menu').hidden) { e.stopPropagation(); closeMenu(); }
+  });
+  $('#menu').addEventListener('mousedown', function (e) { e.preventDefault(); });
+  $('#menu').addEventListener('click', function (e) { var it = e.target.closest('.mi'); if (it) pick(+it.dataset.i); });
+  root.addEventListener('click', function (e) { if (!e.target.closest('.cb')) closeMenu(); });
+  $('#src2').addEventListener('click', function (e) {
+    var a = e.target.closest('[data-a]'); if (!a) return;
+    var act = a.dataset.a;
+    if (act === 'pw') askPw();
+    else if (act === 'cancel') drawSrc();
+    else if (act === 'sair') { lsS(LS_K, null); askPw(); }
+    else if (act === 'ok') {
+      var k = ($('#pw').value || '').trim(); if (!k) return;
+      $('#src2').innerHTML = '<span>Conferindo a senha…</span>';
+      var go = planUrl ? Promise.resolve() : fetch(CALC_RAW + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) { var mu = t.match(/PLANILHA_URL\s*=\s*["']([^"']*)["']/); planUrl = mu ? mu[1] : ''; });
+      go.then(function () { return fromSheet(k); }).then(function (list) { lsS(LS_K, k); setProds(list, 'planilha'); })
+        .catch(function (err) { askPw(err.pw ? 'Senha incorreta. Tente de novo:' : 'Não consegui acessar a planilha: ' + err.message); });
+    }
+  });
+  $('#src2').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'pw') { e.preventDefault(); var b = root.querySelector('[data-a="ok"]'); if (b) b.click(); } });
   $('.x').addEventListener('click', function () { host.remove(); });
   root.addEventListener('keydown', function (e) { if (e.key === 'Escape') host.remove(); });
   root.querySelectorAll('.seg button').forEach(function (b) {
@@ -274,5 +406,6 @@
     state.open[c] = !cur; render();
   });
   render();
+  drawSrc(); loadProds();
   setTimeout(function () { $('#q').focus(); }, 50);
 })();
